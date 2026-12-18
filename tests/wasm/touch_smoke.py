@@ -150,6 +150,15 @@ async def run(args, url):
           Module.supertuxCoop.engineStatus=(...args)=>{++phase3InputFrames;original(...args);};
         }''')
         await page.wait_for_timeout(400)
+        intro = page.locator('#intro_button')
+        assert await intro.is_hidden()
+        # Use cancelable DOM events to check browser default handling in both
+        # engines. The actual mobile OS callout still needs a physical device.
+        assert await page.evaluate('''() => ['touchstart', 'selectstart', 'contextmenu', 'dragstart']
+            .every(type => !Module.canvas.dispatchEvent(new Event(type, {cancelable:true, bubbles:true})))''')
+        assert await page.locator('#coop_invitation').evaluate('''field =>
+            field.dispatchEvent(new Event('selectstart', {cancelable:true, bubbles:true}))''')
+        report['checks'].append('Canvas cancels selection and long-press defaults while invitation selection stays enabled')
         await page.screenshot(path=str(args.output / 'touch-main-menu.png'))
         cdp = await context.new_cdp_session(page) if args.browser == 'chromium' else None
         fingers = Fingers(page, cdp)
@@ -159,11 +168,15 @@ async def run(args, url):
         vp = g['viewport']; logical_h = 480
         main_y = vp['y'] + (logical_h / 2 + 35 - 8 * 24 / 2 + 12) * (vp['height'] / logical_h)
         await fingers.tap([422, main_y])
-        await page.wait_for_timeout(1800)
+        await intro.wait_for(state='visible', timeout=10000)
+        assert await intro.inner_text() == 'Skip intro'
+        box = await intro.bounding_box()
+        assert box['width'] >= 100 and box['height'] >= 44
         await page.screenshot(path=str(args.output / 'story-intro.png'))
-        # The existing Escape action skips the introductory cutscene.
-        await fingers.tap(g['pause'])
+        await intro.tap()
+        await intro.wait_for(state='hidden', timeout=5000)
         await page.wait_for_timeout(1500)
+        assert await intro.is_hidden()
         await page.screenshot(path=str(args.output / 'touch-world-map.png'))
         # Starting node (42,66) → first playable node (42,68), using DOWN.
         await fingers.down(1, g['down'])
@@ -171,15 +184,17 @@ async def run(args, url):
         await fingers.up(1)
         await page.wait_for_timeout(300)
         await fingers.tap(g['jump'])
-        await page.wait_for_timeout(1500)
+        await intro.wait_for(state='visible', timeout=10000)
+        assert await intro.inner_text() == 'Play level'
         await page.screenshot(path=str(args.output / 'touch-level-intro.png'))
-        await fingers.tap(g['jump'])
+        await intro.tap()
+        await intro.wait_for(state='hidden', timeout=5000)
         await page.wait_for_timeout(500)
         await page.screenshot(path=str(args.output / 'touch-level.png'))
         # Confirm the normal route really started the expected packaged level.
         output = await page.locator('#output').text_content()
         assert 'Setting status: Playing' in output, 'Touch-only normal entry did not start a level'
-        report['checks'].append('Fresh storage → native Start tap → direct Start Game tap → skip story → world-map DOWN → JUMP → dismiss level intro, entirely by touch')
+        report['checks'].append('Fresh storage → Start → Start Game → Skip intro → world-map DOWN → JUMP → Play level, entirely by touch')
 
         # Enable only the existing diagnostic console after touch-only level entry.
         # The observer calls getters, never setters or gameplay/script cheats.
@@ -292,6 +307,8 @@ async def run(args, url):
         # Move near the safe starting boundary before lengthy release checks.
         await fingers.down(1, g['left'])
         await page.wait_for_timeout(700)
+        assert await page.evaluate('getSelection().toString()') == ''
+        await state('held-left', dict(left=True))
         await fingers.up(1)
         await state('neutral', dict(right=False, jump=False, action=False, left=False), 600)
         baseline = samples[-1]

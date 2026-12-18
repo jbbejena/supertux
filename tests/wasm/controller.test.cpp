@@ -20,10 +20,13 @@ int main()
   set(Control::JUMP, true);
   set(Control::ACTION, true);
   controller.set_touch_controls(touch);
+  controller.press_touch_control(Control::ESCAPE);
+  assert(controller.pressed(Control::ESCAPE));
   assert(controller.pressed(Control::RIGHT) && controller.pressed(Control::JUMP) && controller.pressed(Control::ACTION));
   controller.update();
   set(Control::JUMP, false);
   controller.set_touch_controls(touch);
+  assert(controller.released(Control::ESCAPE));
   assert(controller.released(Control::JUMP) && controller.hold(Control::RIGHT) && controller.hold(Control::ACTION));
   controller.set_control(Control::RIGHT, true);
   controller.update();

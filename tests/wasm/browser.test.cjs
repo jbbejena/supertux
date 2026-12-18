@@ -17,7 +17,7 @@ class Target {
 function runtime(visual = true) {
   const ids = Object.fromEntries(['game_shell', 'game_area', 'overlay', 'start_button',
     'play_muted', 'status', 'canvas', 'spinner', 'progress', 'progress_desc',
-    'fullscreen_button'].map(id => [id, new Target()]));
+    'fullscreen_button', 'intro_button'].map(id => [id, new Target()]));
   const document = new Target(), window = new Target();
   document.getElementById = id => ids[id];
   document.hidden = false;
@@ -148,6 +148,32 @@ test('audio interruption pauses active game; SDK unlock cannot unmute covered or
   assert.equal(r.shell.active, true); assert.equal(audio.state, 'suspended');
 });
 
+test('intro taps are single-use and expire on screen changes or suspension', () => {
+  const r = runtime(), button = r.ids.intro_button;
+  r.shell.ready();
+  const poll = r.shell.pollIntroButton;
+  assert.equal(poll(true, false), false);
+  assert.equal(button.hidden, true);
+  r.start();
+  assert.equal(poll(true, false), false);
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, 'Skip intro');
+  button.emit('click'); button.emit('click');
+  assert.equal(poll(true, false), true);
+  assert.equal(poll(true, false), false);
+  button.emit('click');
+  assert.equal(poll(false, true), false);
+  assert.equal(button.textContent, 'Play level');
+  button.emit('click');
+  r.shell.pause();
+  assert.equal(button.hidden, true);
+  r.start();
+  assert.equal(poll(false, true), false);
+  button.emit('click');
+  assert.equal(poll(false, false), false);
+  assert.equal(button.hidden, true);
+});
+
 test('canceled input clears actions; game gesture defaults suppressed; fullscreen rejection remains playable', async () => {
   const r = runtime(); r.shell.ready(); r.start();
   const before = r.calls.length;
@@ -159,9 +185,11 @@ test('canceled input clears actions; game gesture defaults suppressed; fullscree
   r.ids.canvas.emit('pointercancel', {pointerId: 8});
   r.ids.canvas.emit('lostpointercapture', {pointerId: 8});
   assert.deepEqual(r.calls.slice(before), [['cancel_browser_touch', 8]]);
-  let prevented = false;
-  r.ids.canvas.emit('touchmove', {preventDefault: () => { prevented = true; }});
-  assert.equal(prevented, true);
+  for (const type of ['touchstart', 'touchmove', 'selectstart', 'contextmenu', 'dragstart']) {
+    let prevented = false;
+    r.ids.canvas.emit(type, {preventDefault: () => { prevented = true; }});
+    assert.equal(prevented, true, type);
+  }
   r.document.fullscreenEnabled = true;
   r.ids.game_shell.requestFullscreen = () => Promise.reject(Error('Safari rejected'));
   r.ids.fullscreen_button.emit('click'); await settle(); assert.equal(r.shell.active, true);
