@@ -67,6 +67,7 @@ public:
   virtual void set_control(Control control, bool value);
 #ifdef __EMSCRIPTEN__
   void set_touch_controls(const std::bitset<static_cast<size_t>(Control::CONTROLCOUNT)>& controls);
+  void press_touch_control(Control control) { m_touch_controls.set(static_cast<size_t>(control)); }
 #endif
 
   void set_jump_key_with_up(bool value);

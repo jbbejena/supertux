@@ -6,6 +6,7 @@
   const shell = element('game_shell'), area = element('game_area');
   const overlay = element('overlay'), button = element('start_button');
   const mutedButton = element('play_muted'), status = element('status');
+  const introButton = element('intro_button');
   const canvas = Module.canvas;
   // CMake's intermediate SDK HTML/custom embeddings may not use our template.
   // Keep their existing SDL loop instead of crashing on absent shell controls.
@@ -15,6 +16,26 @@
   let lastWidth = 0, lastHeight = 0;
   let audioTimer = 0;
   const touchPointers = new Set(), canceledPointers = new Set();
+  let introLabel = '', introPressed = false;
+  // Consume a tap only on the screen that offered it. A late tap must never
+  // become Pause on the map or jump past the next screen.
+  function pollIntroButton(cutscene, levelCard) {
+    if (!introButton) return false;
+    const label = !active ? '' : cutscene ? 'Skip intro' : levelCard ? 'Play level' : '';
+    const pressed = introPressed && label === introLabel;
+    introPressed = false;
+    if (label !== introLabel) {
+      introLabel = label;
+      introButton.hidden = !label;
+      introButton.textContent = label;
+    }
+    return pressed;
+  }
+  introButton?.addEventListener('click', () => {
+    if (!active || !introLabel) return;
+    introPressed = true;
+    canvas.focus({preventScroll: true});
+  });
   function forgetTouches() {
     for (const id of touchPointers) canceledPointers.add(id);
     touchPointers.clear();
@@ -26,6 +47,7 @@
 
   function resetInput() {
     forgetTouches();
+    introPressed = false;
     if (ready && !failed) call('reset_browser_input');
   }
 
@@ -66,6 +88,7 @@
     forgetTouches();
     ++epoch;
     active = false;
+    pollIntroButton(false, false);
     pending = false;
     clearTimeout(audioTimer);
     if (ready && !failed) {
@@ -163,6 +186,7 @@
   Module.supertuxShell = {
     resize,
     resetInput,
+    pollIntroButton,
     pause,
     get active() { return active; },
     get muted() { return muted; },
@@ -219,7 +243,9 @@
       }
     }, {capture: true, passive: false});
   }
-  for (const type of ['touchmove', 'gesturestart', 'gesturechange', 'contextmenu']) {
+  // Safari can start a selection/callout on a stationary finger, before the
+  // first move. Cancel the browser default, leaving SDL's pointer stream intact.
+  for (const type of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'contextmenu', 'selectstart', 'dragstart']) {
     canvas.addEventListener(type, event => event.preventDefault(), {passive: false});
   }
   // SDL3 owns Pointer Event → finger → Control delivery. Track IDs only to

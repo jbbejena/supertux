@@ -50,6 +50,10 @@
 #include "supertux/constants.hpp"
 #include "supertux/debug.hpp"
 #include "supertux/game_object_factory.hpp"
+#ifdef __EMSCRIPTEN__
+#include "supertux/gameconfig.hpp"
+#include "supertux/globals.hpp"
+#endif
 #include "supertux/level.hpp"
 #include "supertux/player_status_hud.hpp"
 #include "supertux/resources.hpp"
@@ -494,7 +498,11 @@ Sector::draw(DrawingContext& context)
   context.pop_transform();
 #endif
 
-  if (m_level.m_is_in_cutscene && !m_level.m_skip_cutscene)
+  if (m_level.m_is_in_cutscene && !m_level.m_skip_cutscene
+#ifdef __EMSCRIPTEN__
+      && !(g_config->mobile_controls && g_config->touch_controls_visible)
+#endif
+     )
   {
     context.color().draw_text(Resources::normal_font,
                               _("Press escape to skip"),

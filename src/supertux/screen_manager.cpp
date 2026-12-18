@@ -23,6 +23,7 @@
 #include "control/input_manager.hpp"
 #ifdef __EMSCRIPTEN__
 #include "control/keyboard_manager.hpp"
+#include "supertux/levelintro.hpp"
 #endif
 #include "gui/dialog.hpp"
 #include "gui/menu_manager.hpp"
@@ -369,6 +370,26 @@ ScreenManager::update_gamelogic(float dt_sec)
 
   if (!m_screen_stack.empty())
   {
+#ifdef __EMSCRIPTEN__
+    // Scripts may finish a cutscene in this very step. Recheck after the VM
+    // runs, and use the normal Escape path only on a skippable screen.
+    if (m_browser_managed)
+    {
+      const auto screen = m_screen_stack.back().get();
+      const auto session = GameSession::current();
+      const bool available = g_config->mobile_controls && g_config->touch_controls_visible &&
+        m_actions.empty() && !has_pending_fadeout() && !m_menu_manager->is_active() &&
+        !m_menu_manager->has_dialog() && !Console::current()->hasFocus();
+      const bool cutscene = available && session && screen == session && !session->has_active_sequence() &&
+        session->get_current_level().m_is_in_cutscene && !session->get_current_level().m_skip_cutscene;
+      const bool level_card = available && dynamic_cast<LevelIntro*>(screen) != nullptr;
+      const bool pressed = EM_ASM_INT({
+        return Module.supertuxShell?.pollIntroButton($0, $1) ? 1 : 0;
+      }, cutscene, level_card);
+      if (pressed && (cutscene || level_card))
+        controller.press_touch_control(Control::ESCAPE);
+    }
+#endif
     m_screen_stack.back()->update(dt_sec, controller);
   }
 

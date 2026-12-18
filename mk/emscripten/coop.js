@@ -521,7 +521,11 @@
         button.setPointerCapture(event.pointerId); fingers.set(event.pointerId, Number(button.dataset.control)); send();
       });
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, event => { fingers.delete(event.pointerId); send(); });
-      button.addEventListener('contextmenu', event => event.preventDefault());
+      // Player 2 uses Pointer Events too. Block iOS long-press defaults only
+      // on the keypad, leaving Join and invitation copy/paste alone.
+      for (const type of ['touchstart', 'selectstart', 'contextmenu', 'dragstart']) {
+        button.addEventListener(type, event => event.preventDefault(), {passive: false});
+      }
     }
     window.addEventListener('blur', clear);
     window.addEventListener('hashchange', () => {

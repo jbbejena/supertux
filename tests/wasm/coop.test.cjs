@@ -24,7 +24,9 @@ function fixture(guest = false, fetch = async () => {throw Error('Unexpected fet
     send(value) {this.sent.push(JSON.parse(value));}
     close() {this.readyState = 3;}
   }
-  const document = target({hidden: false, getElementById: id => elements.get(id), querySelectorAll: () => []});
+  const jump = target({dataset: {control: '16'}, setPointerCapture() {}});
+  const document = target({hidden: false, getElementById: id => elements.get(id),
+    querySelectorAll: selector => guest && selector === '[data-control]' ? [jump] : []});
   const request = async (url, options) => url === '/coop/capabilities.json' ? {ok:rooms,json:async()=>({rooms,protocol:3})} : fetch(url, options);
   const window = target({document, TextEncoder, URL, URLSearchParams, WebSocket: Socket, AbortSignal, AbortController, fetch:request, performance, Date: clock,
     location: {href: 'http://localhost/index.html', protocol: 'http:', search: '?coop=1',
@@ -35,7 +37,7 @@ function fixture(guest = false, fetch = async () => {throw Error('Unexpected fet
   Object.assign(window,extra);
   window.window = window;
   vm.runInNewContext(source, window);
-  return {window, document, elements, sockets};
+  return {window, document, elements, sockets, jump};
 }
 
 test('host queue preserves taps and fails neutral on overflow', () => {
@@ -392,6 +394,26 @@ test('native frame stall pauses before input consumption; recovery needs a fresh
   assert.equal(typeof engine.canResume(),'string'); assert.equal(f.elements.get('coop_restart').hidden,false);
   await f.elements.get('coop_create').fire('click');assert.equal(f.sockets.length,1);
   assert.equal(engine.state.lost,true);assert.equal(f.elements.get('coop_restart').hidden,false);
+});
+
+test('guest keypad blocks selection without losing held input or preventing Join', async () => {
+  const {jump, elements, sockets, window} = fixture(true, identityResponse);
+  await new Promise(resolve => setImmediate(resolve));
+  const receive = value => sockets[0].fire('message', {data: JSON.stringify(value)});
+  await receive({type: 'ready'});
+  await receive({type: 'session', generation: 2, enabled: true});
+  await jump.fire('pointerdown', {pointerId: 7, preventDefault() {}});
+  for (const type of ['touchstart', 'selectstart', 'contextmenu', 'dragstart']) {
+    let prevented = 0;
+    const event = {preventDefault() { ++prevented; }};
+    await jump.fire(type, event);
+    assert.equal(prevented, 1, type);
+    await elements.get('guest_join').fire(type, event);
+    assert.equal(prevented, 1);
+    assert.equal(window.supertuxGuest.state.mask, 16);
+  }
+  await jump.fire('pointerup', {pointerId: 7});
+  assert.equal(window.supertuxGuest.state.mask, 0);
 });
 
 test('guest heartbeat interruption discards held keys and cannot be bypassed by delayed enabled status', async () => {
